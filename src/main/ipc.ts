@@ -1,5 +1,6 @@
-import { BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import { AI_PROVIDER_IDS, isAiProviderId } from '../shared/providers'
 import type {
@@ -16,12 +17,14 @@ import {
   askAboutMeeting,
   cancelAi,
   cancelMeetingAi,
+  claudeCodeStatus,
   enhanceNotes,
   enhanceProgress,
   listModels,
   resumeSummaries,
   summarizeRecording
 } from './ai'
+import { writeSignInScript } from './ai/claude-code'
 import { applyCallDetectionSetting, linkCall, pendingCall } from './calls'
 import { createMeeting, deleteMeeting, getMeeting, listMeetings, meetingsDir, updateMeeting } from './meetings'
 import { openPrivacySettings, permissionStatus, requestMicrophone } from './media'
@@ -164,6 +167,17 @@ export function registerIpc(): void {
       baseUrl: typeof request.baseUrl === 'string' ? request.baseUrl : undefined,
       apiKey: typeof request.apiKey === 'string' ? request.apiKey : undefined
     })
+  })
+
+  ipcMain.handle(IPC.aiClaudeCodeStatus, (_e, request) => {
+    const raw = (request ?? {}) as Record<string, unknown>
+    return claudeCodeStatus({ token: typeof raw.token === 'string' ? raw.token : undefined, verify: raw.verify === true })
+  })
+  ipcMain.handle(IPC.aiClaudeCodeSignIn, async (_e, kind) => {
+    // Kept with Heard's own files rather than a temp folder: the terminal reads the script as it runs.
+    const script = await writeSignInScript(kind === 'token' ? 'token' : 'sign-in', join(app.getPath('userData'), 'claude-code'))
+    const problem = await shell.openPath(script)
+    if (problem) throw new Error(`Heard couldn't open a terminal for Claude Code: ${problem}`)
   })
 
   ipcMain.handle(IPC.settingsGet, () => publicSettings())

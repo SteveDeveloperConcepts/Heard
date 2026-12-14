@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { aiSetupProblem } from '../../shared/providers'
-import type { CallInfo, MeetingSummary, Settings, UpdateState } from '../../shared/types'
+import type { CallInfo, ClaudeCodeStatus, MeetingSummary, Settings, UpdateState } from '../../shared/types'
 import { CallBanner } from './components/CallBanner'
 import { Icon } from './components/Icon'
 import { MeetingView } from './components/MeetingView'
@@ -8,13 +8,65 @@ import { SettingsDialog } from './components/SettingsDialog'
 import { Sidebar } from './components/Sidebar'
 import { UpdateBanner } from './components/UpdateBanner'
 import { useRecording } from './hooks/useRecording'
-import { cleanIpcError } from './lib/format'
+import { cleanIpcError, formatDate } from './lib/format'
+
+// How long before Claude Code's sign-in or token runs out to start saying so.
+const CLAUDE_CODE_WARN_MS = 10 * 24 * 60 * 60_000
+// Heard can sit in the tray for days, so look again when the window comes back after this long.
+const CLAUDE_CODE_RECHECK_MS = 60 * 60_000
 
 function setupProblem(s: Settings): string | null {
   if (s.transcriptionEngine === 'deepgram' && s.deepgramKey === 'none') {
     return 'Add a Deepgram API key, or switch to built-in transcription in Settings.'
   }
   return aiSetupProblem(s)
+}
+
+function claudeCodeEndingSoon(status: ClaudeCodeStatus): string | null {
+  if (status.endsAt === null || status.endsAt - Date.now() > CLAUDE_CODE_WARN_MS) return null
+  const when = `${status.endsAt < Date.now() ? 'ran out' : 'runs out'} around ${formatDate(status.endsAt)}`
+  return status.via === 'token'
+    ? `Claude Code's one-year token ${when}. Get a new one in Settings so your notes keep coming.`
+    : `Claude Code's sign-in ${when}. Sign in again in Settings, or add a one-year token, so your notes keep coming.`
+}
+
+/**
+ * While Claude Code writes the notes, what stops it or soon will: its sign-in ends after a set time
+ * whether or not it's used, and otherwise the first sign of that is a meeting with no notes. `paused`
+ * while Settings is open, which checks for itself, so this looks again once it closes.
+ */
+function useClaudeCodeProblem(settings: Settings | null, paused: boolean): string | null {
+  const [problem, setProblem] = useState<string | null>(null)
+  const active = settings?.aiProvider === 'claude-code'
+  const token = settings?.aiKeys['claude-code']
+
+  useEffect(() => {
+    if (!active) {
+      setProblem(null)
+      return
+    }
+    if (paused) return
+    let current = true
+    let checkedAt = 0
+    const check = () => {
+      checkedAt = Date.now()
+      window.api.ai.claudeCodeStatus().then(
+        (status) => current && setProblem(claudeCodeEndingSoon(status)),
+        (err: unknown) => current && setProblem(cleanIpcError(err))
+      )
+    }
+    check()
+    const onFocus = () => {
+      if (Date.now() - checkedAt > CLAUDE_CODE_RECHECK_MS) check()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      current = false
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [active, token, paused])
+
+  return problem
 }
 
 function Welcome({ onNew }: { onNew(): void }) {
@@ -142,7 +194,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [newMeeting])
 
-  const problem = settings ? setupProblem(settings) : null
+  const claudeCodeProblem = useClaudeCodeProblem(settings, settingsOpen)
+  const problem = (settings ? setupProblem(settings) : null) ?? claudeCodeProblem
 
   return (
     <div className={`app platform-${window.api.platform}`}>

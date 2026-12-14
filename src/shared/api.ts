@@ -4,6 +4,9 @@ import type {
   AudioSource,
   CallEvent,
   CallInfo,
+  ClaudeCodeSignIn,
+  ClaudeCodeStatus,
+  ClaudeCodeStatusRequest,
   GmailDraft,
   Meeting,
   MeetingPatch,
@@ -54,6 +57,10 @@ export interface HeardApi {
     progress(meetingId: string): Promise<AiProgress | null>
     onEvent(cb: (event: AiEvent) => void): Unsubscribe
     listModels(request: ModelListRequest): Promise<string[]>
+    /** Whether Claude Code can reach the user's Claude plan, and until when. Rejects with what's wrong. */
+    claudeCodeStatus(request?: ClaudeCodeStatusRequest): Promise<ClaudeCodeStatus>
+    /** Opens a terminal running Claude Code's sign-in, or making a one-year token to paste into Settings. */
+    claudeCodeSignIn(kind: ClaudeCodeSignIn): Promise<void>
   }
   settings: {
     get(): Promise<Settings>

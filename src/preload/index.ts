@@ -36,7 +36,9 @@ const api: HeardApi = {
     cancel: (requestId) => ipcRenderer.send(IPC.aiCancel, requestId),
     progress: (meetingId) => ipcRenderer.invoke(IPC.aiProgress, meetingId),
     onEvent: (cb) => subscribe(IPC.aiEvent, cb),
-    listModels: (request) => ipcRenderer.invoke(IPC.aiListModels, request)
+    listModels: (request) => ipcRenderer.invoke(IPC.aiListModels, request),
+    claudeCodeStatus: (request) => ipcRenderer.invoke(IPC.aiClaudeCodeStatus, request),
+    claudeCodeSignIn: (kind) => ipcRenderer.invoke(IPC.aiClaudeCodeSignIn, kind)
   },
   settings: {
     get: () => ipcRenderer.invoke(IPC.settingsGet),

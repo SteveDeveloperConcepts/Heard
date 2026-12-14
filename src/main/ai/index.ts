@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto'
 import { AI_PROVIDERS, modelLabel, usesBaseUrl } from '../../shared/providers'
-import type { AiEvent, AiProgress, AiTask, ChatMessage, Meeting, ModelListRequest } from '../../shared/types'
+import type {
+  AiEvent,
+  AiProgress,
+  AiTask,
+  ChatMessage,
+  ClaudeCodeStatus,
+  ClaudeCodeStatusRequest,
+  Meeting,
+  ModelListRequest
+} from '../../shared/types'
 import { appendChat, getMeeting, pendingSummaries, setSummaryPending, updateMeeting } from '../meetings'
 import { recorder } from '../recorder'
-import { aiConfig, loadSettings, type AiConfig } from '../settings'
+import { aiConfig, claudeCodeTokenSavedAt, loadSettings, type AiConfig } from '../settings'
 import { anthropicClient } from './anthropic'
-import { claudeCodeClient } from './claude-code'
+import { checkClaudeCode, claudeCodeClient } from './claude-code'
 import { openAiCompatibleClient } from './openai-compatible'
 import { ASK_SYSTEM, ENHANCE_SYSTEM, TITLE_INSTRUCTION, cleanTitle, enhanceInstruction, meetingContext } from './prompts'
 import type { AiClient, ChatRequest } from './types'
@@ -16,6 +25,8 @@ type Emit = (event: AiEvent) => void
 const MIN_SPEECH_CHARS = 100
 // Long enough for the window to save notes typed just before the recording stopped.
 const NOTES_SETTLE_MS = 1000
+// How long a `claude setup-token` token lasts.
+const CLAUDE_CODE_TOKEN_LIFETIME_MS = 365 * 24 * 60 * 60_000
 
 const running = new Map<string, { meetingId: string; controller: AbortController }>()
 
@@ -357,6 +368,16 @@ export function cancelMeetingAi(meetingId: string): void {
 export function enhanceProgress(meetingId: string): AiProgress | null {
   const current = enhancing.get(meetingId)
   return current ? { requestId: current.requestId, text: current.text } : null
+}
+
+/** Whether Claude Code can reach the user's Claude plan, and roughly until when. Throws what's wrong. */
+export async function claudeCodeStatus(request: ClaudeCodeStatusRequest): Promise<ClaudeCodeStatus> {
+  const draft = request.token?.trim()
+  const status = await checkClaudeCode(aiConfig('claude-code', { apiKey: draft }), request.verify === true)
+  if (status.via !== 'token') return status
+  // A token lasts a year from when it was made, which is about when it was pasted in.
+  const savedAt = draft ? Date.now() : claudeCodeTokenSavedAt()
+  return { via: 'token', endsAt: savedAt === null ? null : savedAt + CLAUDE_CODE_TOKEN_LIFETIME_MS }
 }
 
 export async function listModels(request: ModelListRequest): Promise<string[]> {

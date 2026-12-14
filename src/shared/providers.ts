@@ -35,10 +35,12 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderInfo> = {
     blurb: 'Your Claude plan, no key',
     baseUrlEditable: false,
     keyRequired: false,
+    // Not an API key: a one-year token from `claude setup-token`, which still uses the plan.
+    envVar: 'CLAUDE_CODE_OAUTH_TOKEN',
     defaultModel: 'default',
     suggestedModels: ['default', 'opus', 'sonnet', 'haiku'],
     note:
-      'Writes notes with Claude Code on this computer, signed in with your Claude subscription, so they count toward your plan\'s usage limits instead of being billed per use. Install Claude Code and run claude in a terminal once to sign in, then use Check below. The "default" model lets Claude Code choose.'
+      'Writes notes with Claude Code on this computer, signed in with your Claude subscription, so they count toward your plan\'s usage limits instead of being billed per use. Install Claude Code, then press Sign in below. That sign-in is separate from the Claude desktop app\'s and ends after a while, so for a year without signing in again, add a one-year token. The "default" model lets Claude Code choose.'
   },
   openai: {
     label: 'OpenAI',

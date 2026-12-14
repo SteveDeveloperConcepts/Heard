@@ -86,7 +86,7 @@ This Mac build has only an ad-hoc signature ([electron-builder.adhoc.yml](electr
 - **Errors that mention the Node.js version:** install the current Node.js LTS from https://nodejs.org, then run `npm install` again.
 - **The speech model won't download:** the first recording needs internet access to huggingface.co. Once you're online, use Settings → Transcription → **Download now**.
 - **No "Them" lines during a call:** check that system audio capture is on in Settings → Audio. On a Mac, also allow Screen & System Audio Recording, then restart Heard.
-- **"Claude Code isn't signed in":** run `claude` in a terminal and sign in with your Claude account, then press **Check** in Settings → AI.
+- **"Claude Code on this computer isn't signed in, or its sign-in has run out":** Claude Code keeps its own sign-in, separate from the Claude desktop app's, and it ends after a set time. In Settings → AI, press **Sign in** and finish in the terminal that opens. To go a year without signing in again, press **Get a token** there and paste the token it prints into **One-year token**.
 
 ## How it works
 
@@ -141,7 +141,7 @@ Pick the provider and model in **Settings → AI for notes and questions**. **Lo
 | Provider | What you need |
 |---|---|
 | Claude (Anthropic), the default | API key, or `ANTHROPIC_API_KEY`. Default model `claude-opus-5-5`. |
-| Claude Code (your Claude plan) | No key: [Claude Code](https://code.claude.com/docs/en/setup) installed and signed in with your Claude account. Notes count toward your plan's usage limits instead of being billed per use. **Check** makes sure it's ready. |
+| Claude Code (your Claude plan) | No key: [Claude Code](https://code.claude.com/docs/en/setup) installed and signed in with your Claude account. Notes count toward your plan's usage limits instead of being billed per use. **Sign in** opens a terminal that signs Claude Code in, **Check** makes sure it's ready, and an optional **One-year token** saves signing in again when that sign-in ends. |
 | OpenAI | API key, or `OPENAI_API_KEY` |
 | Google Gemini | API key, or `GEMINI_API_KEY` |
 | OpenRouter | One key for models from many providers, or `OPENROUTER_API_KEY` |
@@ -150,7 +150,7 @@ Pick the provider and model in **Settings → AI for notes and questions**. **Lo
 
 Claude goes through the official `@anthropic-ai/sdk`, with prompt caching on the meeting context and server-side refusal fallback ([src/main/ai/anthropic.ts](src/main/ai/anthropic.ts)).
 
-Claude Code runs the `claude` program you installed, in print mode (`claude -p`), with Heard's instructions in place of its own and no tools, MCP servers or user settings, so your hooks and plugins don't run for meeting notes. The meeting and the conversation go in with those instructions, and Claude Code's own prompt is a fixed sentence with its file mentions turned off, so nothing said in a meeting can make it read a file from your computer ([src/main/ai/claude-code.ts](src/main/ai/claude-code.ts)). Heard never sees your Claude sign-in, and leaves `ANTHROPIC_API_KEY` out of Claude Code's environment so the plan is used rather than an API key. A Claude subscription can't be used through the API itself: Anthropic's terms only allow it in Claude's own apps, Claude Code included. If you give Heard to other people, read [Anthropic's conditions for products that run Claude Code](https://code.claude.com/docs/en/legal-and-compliance) first.
+Claude Code runs the `claude` program you installed, in print mode (`claude -p`), with Heard's instructions in place of its own and no tools, MCP servers or user settings, so your hooks and plugins don't run for meeting notes. The meeting and the conversation go in with those instructions, and Claude Code's own prompt is a fixed sentence with its file mentions turned off, so nothing said in a meeting can make it read a file from your computer ([src/main/ai/claude-code.ts](src/main/ai/claude-code.ts)). Heard never sees your Claude sign-in, and leaves `ANTHROPIC_API_KEY` out of Claude Code's environment so the plan is used rather than an API key. A one-year token, if you add one, comes from Claude Code's own `claude setup-token`: Heard keeps it encrypted on your computer and hands it only to the Claude Code runs it starts. A Claude subscription can't be used through the API itself: Anthropic's terms only allow it in Claude's own apps, Claude Code included. If you give Heard to other people, read [Anthropic's conditions for products that run Claude Code](https://code.claude.com/docs/en/legal-and-compliance) first.
 
 Every other provider uses the OpenAI Chat Completions streaming format ([src/main/ai/openai-compatible.ts](src/main/ai/openai-compatible.ts)). To add a provider with a different API, implement `AiClient` in [src/main/ai/types.ts](src/main/ai/types.ts) and add it to `clientFor` in [src/main/ai/index.ts](src/main/ai/index.ts).
 

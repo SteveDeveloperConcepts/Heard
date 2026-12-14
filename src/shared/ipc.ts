@@ -22,6 +22,8 @@ export const IPC = {
   aiProgress: 'ai:progress',
   aiEvent: 'ai:event',
   aiListModels: 'ai:list-models',
+  aiClaudeCodeStatus: 'ai:claude-code-status',
+  aiClaudeCodeSignIn: 'ai:claude-code-sign-in',
 
   settingsGet: 'settings:get',
   settingsUpdate: 'settings:update',

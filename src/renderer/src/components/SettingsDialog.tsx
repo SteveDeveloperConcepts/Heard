@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AI_PROVIDERS, AI_PROVIDER_IDS } from '../../../shared/providers'
 import type {
   AiProviderId,
+  ClaudeCodeSignIn,
+  ClaudeCodeStatus,
   KeyStatus,
   LocalModelSize,
   MacAudioBackend,
@@ -12,7 +14,7 @@ import type {
   TranscriberStatus,
   TranscriptionEngine
 } from '../../../shared/types'
-import { cleanIpcError } from '../lib/format'
+import { cleanIpcError, formatDate } from '../lib/format'
 import { Icon } from './Icon'
 
 const LANGUAGES: [string, string][] = [
@@ -85,6 +87,12 @@ interface KeyFieldProps {
   envVar?: string
   keyUrl?: string
   optional?: boolean
+  /** What the secret is called, when it isn't an API key. */
+  noun?: string
+  /** Who the secret is sent to, when that isn't the provider's own service. */
+  sentTo?: string
+  /** Shown beside the label in place of the "Get a key" link. */
+  action?: ReactNode
   value: string
   onChange(value: string): void
   /** Stores the key (encrypted) once it's pasted or the field is left. */
@@ -96,10 +104,12 @@ const KEY_PROTECTION = window.api.platform === 'darwin' ? 'your macOS Keychain' 
 // API keys are long runs of letters, digits, '-', '_' and '.'; links and emails aren't.
 const LOOKS_LIKE_KEY = /^[\w.-]{20,}$/
 
-function KeyField({ id, label, status, envVar, keyUrl, optional, value, onChange, onCommit, onRemove }: KeyFieldProps) {
+function KeyField(props: KeyFieldProps) {
+  const { id, label, status, envVar, keyUrl, optional, noun = 'key', sentTo = 'the provider', action, value, onChange, onCommit, onRemove } =
+    props
   const placeholder =
     status === 'stored'
-      ? 'Saved and encrypted. Paste a new key to replace it.'
+      ? `Saved and encrypted. Paste a new ${noun} to replace it.`
       : status === 'environment'
         ? `Using ${envVar} from the environment`
         : optional
@@ -109,11 +119,12 @@ function KeyField({ id, label, status, envVar, keyUrl, optional, value, onChange
     <div className="field">
       <div className="field-label">
         <label htmlFor={id}>{label}</label>
-        {keyUrl && (
-          <a href={keyUrl} target="_blank" rel="noreferrer">
-            Get a key
-          </a>
-        )}
+        {action ??
+          (keyUrl && (
+            <a href={keyUrl} target="_blank" rel="noreferrer">
+              Get a key
+            </a>
+          ))}
       </div>
       <div className="field-row">
         <input
@@ -140,9 +151,24 @@ function KeyField({ id, label, status, envVar, keyUrl, optional, value, onChange
           </button>
         )}
       </div>
-      {status === 'stored' && <span className="hint">Encrypted on this computer with {KEY_PROTECTION}. Only sent to the provider.</span>}
+      {status === 'stored' && (
+        <span className="hint">
+          Encrypted on this computer with {KEY_PROTECTION}. Only sent to {sentTo}.
+        </span>
+      )}
     </div>
   )
+}
+
+/** What a successful check of Claude Code found, in a sentence or two. */
+function claudeCodeReady(status: ClaudeCodeStatus): string {
+  const until = status.endsAt === null ? null : formatDate(status.endsAt)
+  if (status.via === 'token') {
+    return `Claude Code is installed and its token works${until ? `, until about ${until}` : ''}. Notes count toward your Claude plan.`
+  }
+  return until
+    ? `Claude Code is installed and signed in to your Claude plan until about ${until}. Add a one-year token to go longer.`
+    : 'Claude Code is installed and signed in to your Claude plan.'
 }
 
 function SectionHeading({ title, detail }: { title: string; detail?: string }) {
@@ -169,6 +195,10 @@ export function SettingsDialog({ settings, engineStatus, onSaved, onClose }: Pro
   const [typingModel, setTypingModel] = useState<Partial<Record<AiProviderId, boolean>>>({})
   const [loadingModels, setLoadingModels] = useState(false)
   const [modelError, setModelError] = useState<string | null>(null)
+  /** What the last check of Claude Code found, when it was ready. */
+  const [claudeCode, setClaudeCode] = useState<ClaudeCodeStatus | null>(null)
+  /** A terminal Heard opened for Claude Code that the user hasn't come back from yet. */
+  const [claudeTerminal, setClaudeTerminal] = useState<ClaudeCodeSignIn | null>(null)
   const [language, setLanguage] = useState(settings.language)
   const [captureSystemAudio, setCaptureSystemAudio] = useState(settings.captureSystemAudio)
   const [micDeviceId, setMicDeviceId] = useState(settings.micDeviceId)
@@ -226,10 +256,52 @@ export function SettingsDialog({ settings, engineStatus, onSaved, onClose }: Pro
     }
   }
 
+  /**
+   * Checks Claude Code is installed and can reach the plan. A token is tried out for real, since Claude
+   * Code can't tell a good one from a bad one any other way. `quiet` leaves a failure unsaid: the user
+   * may only have glanced back at Heard partway through signing in.
+   */
+  async function checkClaudeCode(quiet = false) {
+    setLoadingModels(true)
+    if (!quiet) setModelError(null)
+    try {
+      const status = await window.api.ai.claudeCodeStatus({ token: aiKeys['claude-code']?.trim() || undefined, verify: true })
+      setClaudeCode(status)
+      setModelError(null)
+      setClaudeTerminal(null)
+    } catch (err) {
+      setClaudeCode(null)
+      if (!quiet) setModelError(cleanIpcError(err))
+    } finally {
+      setLoadingModels(false)
+    }
+  }
+  const checkClaudeCodeRef = useRef(checkClaudeCode)
+  checkClaudeCodeRef.current = checkClaudeCode
+
+  async function openClaudeTerminal(kind: ClaudeCodeSignIn) {
+    setModelError(null)
+    try {
+      await window.api.ai.claudeCodeSignIn(kind)
+      setClaudeTerminal(kind)
+    } catch (err) {
+      setModelError(cleanIpcError(err))
+    }
+  }
+
+  // Back from the sign-in terminal: see whether it worked, without the user pressing Check.
+  useEffect(() => {
+    if (claudeTerminal !== 'sign-in') return
+    const onFocus = () => void checkClaudeCodeRef.current(true)
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [claudeTerminal])
+
   async function removeKey(target: 'deepgram' | AiProviderId) {
     try {
       const update: SettingsUpdate = target === 'deepgram' ? { deepgramApiKey: '' } : { aiKeys: { [target]: '' } }
       onSaved(await window.api.settings.update(update))
+      if (target === 'claude-code') setClaudeCode(null)
     } catch (err) {
       setError(cleanIpcError(err))
     }
@@ -247,6 +319,8 @@ export function SettingsDialog({ settings, engineStatus, onSaved, onClose }: Pro
       onSaved(await window.api.settings.update(update))
       if (target === 'deepgram') setDeepgramKey((v) => (v.trim() === key ? '' : v))
       else setAiKeys((k) => (k[target]?.trim() === key ? { ...k, [target]: '' } : k))
+      // A pasted Claude Code token is tried out straight away, so a bad paste shows now, not after a meeting.
+      if (target === 'claude-code') void checkClaudeCodeRef.current()
     } catch (err) {
       setError(cleanIpcError(err))
     }
@@ -393,6 +467,26 @@ export function SettingsDialog({ settings, engineStatus, onSaved, onClose }: Pro
                       onRemove={() => void removeKey(provider)}
                     />
                   )}
+                  {provider === 'claude-code' && (
+                    <KeyField
+                      id="ai-key"
+                      label="One-year token"
+                      status={settings.aiKeys[provider]}
+                      envVar={info.envVar}
+                      optional
+                      noun="token"
+                      sentTo="Claude Code"
+                      action={
+                        <button type="button" className="link-btn" onClick={() => void openClaudeTerminal('token')}>
+                          Get a token
+                        </button>
+                      }
+                      value={aiKeys[provider] ?? ''}
+                      onChange={(v) => setAiKeys((k) => ({ ...k, [provider]: v }))}
+                      onCommit={(v) => void storeKey(provider, v)}
+                      onRemove={() => void removeKey(provider)}
+                    />
+                  )}
                   <div className="field">
                     <label className="field-label" htmlFor="ai-model">
                       Model
@@ -423,19 +517,39 @@ export function SettingsDialog({ settings, engineStatus, onSaved, onClose }: Pro
                           <option value={OTHER_MODEL}>Other model id…</option>
                         </select>
                       )}
-                      <button type="button" className="btn small" disabled={loadingModels} onClick={() => void loadModels()}>
-                        {/* Claude Code has no model list to load: the button checks it's installed and signed in. */}
-                        {provider === 'claude-code' ? (loadingModels ? 'Checking…' : 'Check') : loadingModels ? 'Loading…' : 'Load list'}
-                      </button>
+                      {/* Claude Code has no model list to load: the button checks it's installed and signed in. */}
+                      {provider === 'claude-code' ? (
+                        <>
+                          <button type="button" className="btn small" disabled={loadingModels} onClick={() => void checkClaudeCode()}>
+                            {loadingModels ? 'Checking…' : 'Check'}
+                          </button>
+                          <button type="button" className="btn small" onClick={() => void openClaudeTerminal('sign-in')}>
+                            Sign in
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="btn small" disabled={loadingModels} onClick={() => void loadModels()}>
+                          {loadingModels ? 'Loading…' : 'Load list'}
+                        </button>
+                      )}
                     </div>
                     {models.length > 0 && typeModel && modelIdInput}
                     {modelError && <span className="hint error">{modelError}</span>}
-                    {modelOptions[provider] && !modelError && (
-                      <span className="hint">
-                        {provider === 'claude-code'
-                          ? 'Claude Code is installed and signed in to your Claude plan.'
-                          : `${modelOptions[provider]!.length} models available.`}
-                      </span>
+                    {provider === 'claude-code' ? (
+                      <>
+                        {claudeTerminal === 'sign-in' && (
+                          <span className="hint">A terminal opened to sign you in. Heard checks again when you come back here.</span>
+                        )}
+                        {claudeTerminal === 'token' && (
+                          <span className="hint">
+                            A terminal opened. Approve in your browser, then copy the token it prints and paste it under One-year
+                            token.
+                          </span>
+                        )}
+                        {claudeCode && !modelError && <span className="hint">{claudeCodeReady(claudeCode)}</span>}
+                      </>
+                    ) : (
+                      modelOptions[provider] && !modelError && <span className="hint">{modelOptions[provider]!.length} models available.</span>
                     )}
                   </div>
                 </div>

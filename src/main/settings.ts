@@ -18,6 +18,8 @@ type SecretName = 'deepgram' | AiProviderId
 interface StoredSettings {
   /** API keys encrypted with the OS keychain (safeStorage), base64-encoded. */
   secrets: Partial<Record<SecretName, string>>
+  /** When the Claude Code token in `secrets` was saved (epoch ms). It lasts a year from when it was made. */
+  claudeCodeTokenSavedAt: number | null
   transcriptionEngine: TranscriptionEngine
   localModel: LocalModelSize
   aiProvider: AiProviderId
@@ -46,6 +48,7 @@ export interface AiConfig {
 
 const DEFAULTS: StoredSettings = {
   secrets: {},
+  claudeCodeTokenSavedAt: null,
   transcriptionEngine: 'local',
   localModel: 'base',
   aiProvider: 'anthropic',
@@ -126,6 +129,12 @@ export function forgetUnreadableSecrets(): void {
     }
   }
   if (Object.keys(secrets).length < Object.keys(current.secrets).length) save({ ...current, secrets })
+}
+
+/** When the Claude Code token saved in Heard was saved, or null when there's none (or it's from the environment). */
+export function claudeCodeTokenSavedAt(): number | null {
+  const s = loadSettings()
+  return s.secrets['claude-code'] ? s.claudeCodeTokenSavedAt : null
 }
 
 function keyStatus(name: SecretName): KeyStatus {
@@ -220,7 +229,18 @@ export function updateSettings(update: SettingsUpdate): Settings {
   if (update.aiProvider !== undefined) next.aiProvider = update.aiProvider
   for (const p of AI_PROVIDER_IDS) {
     const key = update.aiKeys?.[p]
-    if (key !== undefined) setSecret(next, p, key)
+    if (key !== undefined) {
+      if (p === 'claude-code') {
+        // Claude Code would take an API key here and fail with it later.
+        if (/^sk-ant-api/i.test(key.trim())) {
+          throw new Error(
+            "That's an Anthropic API key, not a Claude Code token. Press Get a token for one, or choose Claude (Anthropic) to use the key."
+          )
+        }
+        next.claudeCodeTokenSavedAt = key.trim() ? Date.now() : null
+      }
+      setSecret(next, p, key)
+    }
     const model = update.aiModels?.[p]
     if (model !== undefined) next.aiModels[p] = model.trim()
     const baseUrl = update.aiBaseUrls?.[p]

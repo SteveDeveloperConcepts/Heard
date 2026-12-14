@@ -116,7 +116,7 @@ export interface SettingsUpdate {
   /** An empty string removes the stored key. */
   deepgramApiKey?: string
   aiProvider?: AiProviderId
-  /** Per-provider API keys; an empty string removes that provider's stored key. */
+  /** Per-provider API keys (for Claude Code, its one-year token); an empty string removes the stored one. */
   aiKeys?: Partial<Record<AiProviderId, string>>
   aiModels?: Partial<Record<AiProviderId, string>>
   /** Only honored for providers whose base URL is editable (Ollama, custom). */
@@ -165,6 +165,24 @@ export type CallEvent =
   | { type: 'ended'; call: CallInfo }
   /** The user chose Record from the system notification. */
   | { type: 'record'; call: CallInfo }
+
+/** How Claude Code on this computer reaches the user's Claude plan. */
+export interface ClaudeCodeStatus {
+  /** 'token': a one-year token, saved in Heard or set in the environment. 'sign-in': Claude Code's own. */
+  via: 'token' | 'sign-in'
+  /** Roughly when that runs out (epoch ms), when Heard can tell. */
+  endsAt: number | null
+}
+
+export interface ClaudeCodeStatusRequest {
+  /** A token typed in the settings form but not saved yet. */
+  token?: string
+  /** Also try a token out, which makes a small request on the plan. Claude Code can't tell otherwise. */
+  verify?: boolean
+}
+
+/** What to open a terminal for: Claude Code's own sign-in, or making a one-year token to paste into Heard. */
+export type ClaudeCodeSignIn = 'sign-in' | 'token'
 
 /** Lists a provider's models using draft values from the settings form, falling back to saved ones. */
 export interface ModelListRequest {
